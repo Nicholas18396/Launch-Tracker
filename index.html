@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9eef3;--panel:#fff;--ink:#10212f;--mute:#5b6b7a;--line:#d3dce5;--accent:#1769aa;--accent-ink:#fff;--go:#127a50;--tbc:#8a5a00;--tbd:#5b6b7a;--hold:#b25e00;--bad:#b3261e;--fly:#1769aa;--clock:#0c2233;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0a121b;--panel:#101c29;--ink:#e7eef5;--mute:#93a5b6;--line:#233445;--accent:#6db6f2;--accent-ink:#06121c;--go:#4fd18f;--tbc:#f0b24a;--tbd:#93a5b6;--hold:#ff9d4a;--bad:#ff7b72;--fly:#6db6f2;--clock:#060d14}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:18px 16px 48px}a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.clock{background:var(--clock);color:#f3f8fc;border-radius:18px;padding:20px;margin-bottom:14px}
+.clock h1{font:700 clamp(24px,5vw,36px)/1.15 "Barlow Condensed",sans-serif;margin:2px 0}
+.clock .big{font:700 clamp(36px,9vw,68px)/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.clock .sub{color:#8fb0c9}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.tabs{margin-bottom:12px}
+.chip,.btn,select,input,textarea{font:inherit;font-size:14.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:6px 12px}
+.chip,.btn{cursor:pointer;border-radius:999px;text-decoration:none;font-weight:500}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip span{margin-left:5px;opacity:.7}
+.controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}.row2 input[type=search]{flex:1 1 200px}
+.status{color:var(--mute);font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.note{border:1px solid var(--hold);background:var(--panel);border-radius:10px;padding:8px 14px;margin:8px 0}
+h2{font:700 23px/1.2 "Barlow Condensed",sans-serif;margin:22px 0 6px}
+.sched{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+details{border-top:1px solid var(--line)}details:first-child{border-top:0}
+summary{cursor:pointer;list-style:none;display:flex;gap:12px;padding:11px 14px;align-items:center}
+.time{width:92px;flex:none;font:600 16px "Barlow Condensed",sans-serif}
+.main{flex:1;min-width:0}.name{font-weight:600;line-height:1.25}.meta{color:var(--mute);font-size:14px}
+.pill{font-size:13px;font-weight:600;border:1.5px solid currentColor;border-radius:999px;padding:0 9px;white-space:nowrap}
+.go{color:var(--go)}.tbc{color:var(--tbc)}.tbd{color:var(--tbd)}.hold{color:var(--hold)}.bad{color:var(--bad)}.fly{color:var(--fly)}
+.detail{padding:2px 14px 14px}.detail p{margin:6px 0}.detail textarea{width:100%;min-height:70px;background:var(--bg)}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);font-size:14.5px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}.card h3{margin:0;font-size:17px}.card p{margin:6px 0}
+.more{display:block;margin:16px auto}.foot{color:var(--mute);font-size:13.5px;text-align:center;margin-top:26px}
+@media(max-width:560px){summary{flex-wrap:wrap}.time{width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="clock" id="hero" aria-label="Next launch"></section>
+  <nav class="chips tabs" id="tabs" aria-label="Views"></nav>
+  <div class="controls" id="controls">
+    <div class="chips" id="chips" role="group" aria-label="Filter by company"></div>
+    <div class="row2">
+      <input type="search" id="q" placeholder="Search rockets, missions, sites" aria-label="Search">
+      <select id="sort" aria-label="Sort"><option value="date">Sort by date</option><option value="company">Group by company</option></select>
+      <label><input type="checkbox" id="noStarlink"> Hide Starlink</label>
+      <label><input type="checkbox" id="usOnly"> US only</label>
+    </div>
+  </div>
+  <div class="status"><span id="updated"></span><button class="btn" id="refresh" type="button">Refresh</button></div>
+  <div id="note" class="note" hidden></div>
+  <main id="list"></main>
+  <button class="btn more" id="more" type="button" hidden></button>
+  <div class="foot">Times are in your time zone. Schedule data from <a href="https://thespacedevs.com/llapi" target="_blank" rel="noopener noreferrer">The Space Devs Launch Library 2</a>.</div>
+</div>
+<script>
+const BASE = 'https://ll.thespacedevs.com/2.3.0/launches/';
+const FEEDS = {
+  upcoming: {url: BASE + 'upcoming/?limit=100&ordering=net&hide_recent_previous=True&format=json', ttl: 30 * 60000},
+  past: {url: BASE + 'previous/?limit=100&ordering=-net&format=json', ttl: 60 * 60000}
+};
+const AUTO_PAGES = 5; // upcoming pages fetched automatically; the free API allows about 15 calls an hour
+
+/* Edit or add your own entries here */
+const LESSONS = [
+  {title: 'Apollo 1 (1967, ground test)', company: 'NASA', what: 'A cabin fire during a launch pad rehearsal killed three astronauts.', lesson: 'A pure oxygen atmosphere, flammable materials and a hatch that was slow to open are a deadly mix. Treat ground tests as hazardous operations.'},
+  {title: 'Challenger, STS-51-L (1986)', company: 'NASA', what: 'A booster O-ring seal failed after a very cold night.', lesson: 'Engineering warnings need a clear path to the decision maker. Do not fly outside tested conditions.'},
+  {title: 'Columbia, STS-107 (2003)', company: 'NASA', what: 'Foam struck the wing at launch and the orbiter broke up on reentry.', lesson: 'A recurring anomaly that has not yet caused harm is still a risk.'},
+  {title: 'Falcon 9 CRS-7 (2015)', company: 'SpaceX', what: 'The upper stage broke apart in flight. SpaceX traced it to a failed strut holding a helium bottle.', lesson: 'Verify supplier parts yourself, including small structural hardware.'},
+  {title: 'Falcon 9 AMOS-6 (2016, pad)', company: 'SpaceX', what: 'The rocket and satellite were destroyed while fueling before a test firing.', lesson: 'Propellant loading procedures are part of the design. Interactions between very cold fluids and pressure vessels need testing.'}
+];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const httpOk = u => /^https?:\/\//i.test(u || '');
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }
+};
+const prefs = Object.assign({tab:'upcoming', group:'All', q:'', sort:'date', noStarlink:false, usOnly:false}, store.get('prefs2', {}));
+const notes = store.get('notes', {});
+const data = {};
+for(const k in FEEDS) data[k] = Object.assign({items:[], next:null, t:0, loading:false, error:''}, store.get('feed-' + k, {}));
+
+function norm(l){
+  const pad = l.pad || {}, loc = pad.location || {}, m = l.mission || {};
+  const cc = String(loc.country_code || (loc.country && (loc.country.alpha_3_code || loc.country.alpha_2_code)) || '').toUpperCase();
+  let company = (l.launch_service_provider || {}).name || 'Unknown';
+  if(/national aeronautics/i.test(company)) company = 'NASA';
+  if(/united launch alliance/i.test(company)) company = 'ULA';
+  const sid = l.status && l.status.id;
+  const urls = a => (a || []).map(v => typeof v === 'string' ? v : v.url).filter(httpOk);
+  const prec = String((l.net_precision && l.net_precision.name) || 'minute').toLowerCase();
+  const cfg = (l.rocket && l.rocket.configuration) || {};
+  return {id:l.id, name:l.name || 'Launch', company, rocket: cfg.full_name || cfg.name || '',
+    us: cc === 'US' || cc === 'USA' || /spacex|nasa|blue origin|^ula$|rocket lab|firefly|northrop/i.test(company),
+    net: Date.parse(l.net), prec, status: (l.status && (l.status.abbrev || l.status.name)) || 'TBD', sid,
+    tone: {1:'go',3:'go',8:'tbc',2:'tbd',5:'hold',6:'fly',4:'bad',7:'bad',9:'go'}[sid] || 'tbd',
+    place: [pad.name, loc.name].filter(Boolean).join(', '), orbit: (m.orbit && m.orbit.name) || '', desc: m.description || '',
+    reason: l.failreason || '', vid: urls(l.vid_urls || l.vidURLs)[0] || '', info: urls(l.info_urls || l.infoURLs)[0] || ''};
+}
+
+async function getPage(url){
+  const r = await fetch(url);
+  if(r.status === 429) throw new Error('The free data service is limiting requests (about 15 per hour). Try again later.');
+  if(!r.ok) throw new Error('The data service returned an error (' + r.status + ').');
+  return r.json();
+}
+/* mode: 'fresh' restarts from page one; 'more' continues */
+async function load(kind, mode){
+  const f = data[kind];
+  if(f.loading) return;
+  f.loading = true; f.error = ''; render();
+  try{
+    let url = mode === 'more' ? f.next : FEEDS[kind].url;
+    let items = mode === 'more' ? f.items.slice() : [];
+    const pages = kind === 'upcoming' ? AUTO_PAGES : 1;
+    for(let i = 0; url && i < pages; i++){
+      const j = await getPage(url);
+      const seen = new Set(items.map(x => x.id));
+      items = items.concat((j.results || []).map(norm).filter(x => !seen.has(x.id)));
+      url = j.next || null;
+      /* keep a longer saved list on screen until the new one catches up */
+      if(mode === 'more' || items.length >= f.items.length || !url){ f.items = items; f.next = url; }
+      else if(i === pages - 1){ f.items = items; f.next = url; }
+      if(mode !== 'more') f.t = Date.now();
+      render();
+    }
+  }catch(e){ f.error = e.message || 'Could not load.'; }
+  f.loading = false; f.failedAt = f.error ? Date.now() : 0;
+  store.set('feed-' + kind, {items:f.items, next:f.next, t:f.t});
+  render();
+}
+function ensure(kind){
+  const f = data[kind];
+  if(Date.now() - f.t > FEEDS[kind].ttl && Date.now() - (f.failedAt || 0) > 10 * 60000) load(kind, 'fresh');
+}
+
+const feedKind = () => prefs.tab === 'past' ? 'past' : 'upcoming';
+const baseList = () => data[feedKind()].items.filter(l => (!prefs.usOnly || l.us) && !(prefs.noStarlink && /starlink/i.test(l.name)));
+function visible(){
+  const q = prefs.q.trim().toLowerCase();
+  return baseList().filter(l => (prefs.group === 'All' || l.company === prefs.group) &&
+    (!q || [l.name, l.company, l.rocket, l.place].join(' ').toLowerCase().includes(q)));
+}
+const fmt = (t, o) => new Date(t).toLocaleString([], o);
+const timed = l => ['second','minute','hour'].includes(l.prec);
+function when(l){
+  if(!timed(l) && l.prec !== 'day') return 'NET ' + fmt(l.net, {month:'short', year:'numeric'});
+  return fmt(l.net, {month:'short', day:'numeric', year: prefs.tab === 'upcoming' ? undefined : 'numeric'}) + (timed(l) ? ', ' + fmt(l.net, {hour:'numeric', minute:'2-digit'}) : '');
+}
+const link = (u, t) => u ? '<a class="btn" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + t + '</a> ' : '';
+function row(l){
+  const line = (k, v) => v ? '<p><b>' + k + ':</b> ' + esc(v) + '</p>' : '';
+  return '<details data-id="' + esc(l.id) + '"><summary><div class="time">' + esc(when(l)) + '</div><div class="main"><div class="name">' + esc(l.name) +
+    '</div><div class="meta">' + esc([l.company, l.rocket].filter(Boolean).join(', ')) + (notes[l.id] ? ' · has your notes' : '') + '</div></div><span class="pill ' + l.tone + '">' + esc(l.status) + '</span></summary><div class="detail">' +
+    (l.desc ? '<p>' + esc(l.desc) + '</p>' : '') + line('Site', l.place) + line('Orbit', l.orbit) + line('What went wrong', l.reason) +
+    '<p>' + link(l.vid, 'Webcast') + link(l.info, 'Mission info') +
+    (prefs.tab === 'upcoming' && timed(l) ? '<button class="btn" type="button" data-ics="' + esc(l.id) + '">Add to calendar</button>' : '') + '</p>' +
+    '<label>Your notes and lessons<textarea data-note="' + esc(l.id) + '" data-name="' + esc(l.name) + '">' + esc((notes[l.id] || {}).text) + '</textarea></label></div></details>';
+}
+function groups(list){
+  const m = new Map();
+  list.forEach(l => { const k = prefs.sort === 'company' ? l.company : fmt(l.net, {month:'long', year:'numeric'}); if(!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  const e = [...m];
+  if(prefs.sort === 'company') e.sort((a, b) => a[0].localeCompare(b[0]));
+  return e.map(([k, v]) => '<h2>' + esc(k) + ' (' + v.length + ')</h2><div class="sched">' + v.map(row).join('') + '</div>').join('');
+}
+function scorecard(list){
+  const m = {};
+  list.forEach(l => { const s = m[l.company] || (m[l.company] = [0,0,0]); s[0]++; if(l.sid === 3) s[1]++; if(l.sid === 4 || l.sid === 7) s[2]++; });
+  const rows = Object.entries(m).sort((a, b) => b[1][0] - a[1][0]);
+  if(!rows.length) return '';
+  return '<h2>Record for the flights shown</h2><table><tr><th>Company</th><th>Flights</th><th>Success</th><th>Failed or partial</th></tr>' +
+    rows.map(([c, s]) => '<tr><td>' + esc(c) + '</td><td>' + s[0] + '</td><td>' + s[1] + '</td><td>' + s[2] + '</td></tr>').join('') + '</table>';
+}
+function lessonsView(){
+  const card = (h, body) => '<div class="card"><h3>' + esc(h) + '</h3>' + body + '</div>';
+  const mine = Object.values(notes);
+  const fails = data.past.items.filter(l => l.sid === 4 || l.sid === 7);
+  return '<h2>Your notes</h2>' + (mine.length ? mine.map(n => card(n.name, '<p style="white-space:pre-wrap">' + esc(n.text) + '</p>')).join('') + '<button class="btn" id="export" type="button">Download notes</button>' : '<p>Open any launch and type in its notes box. Notes are saved in this browser only.</p>') +
+    '<h2>Recent failures</h2>' + (fails.length ? fails.map(l => card(l.name, '<p class="meta">' + esc(l.company + ', ' + fmt(l.net, {dateStyle:'medium'}) + ', ' + l.status) + '</p><p>' + esc(l.reason || 'No cause recorded in the data yet.') + '</p>')).join('') : '<p>None in the past flights loaded so far.</p>') +
+    '<h2>Historic lessons</h2>' + LESSONS.map(x => card(x.title, '<p>' + esc(x.what) + '</p><p><b>Lesson:</b> ' + esc(x.lesson) + '</p>')).join('');
+}
+function renderHero(){
+  const l = data.upcoming.items.find(x => timed(x) && x.net > Date.now() - 3600000);
+  $('hero').innerHTML = l ? '<div class="sub">Next launch</div><h1>' + esc(l.name) + '</h1><div class="big" id="count" data-net="' + l.net + '"></div><div class="sub">' + esc([l.company, fmt(l.net, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}), l.status].join(' · ')) + '</div>' : '<h1>Waiting for schedule data</h1>';
+  tick();
+}
+function tick(){
+  const c = $('count'); if(!c) return;
+  const d = c.dataset.net - Date.now(), s = Math.floor(Math.abs(d) / 1000), p = n => String(n).padStart(2, '0');
+  c.textContent = (d < 0 ? 'T+ ' : 'T− ') + Math.floor(s / 86400) + 'd ' + p(Math.floor(s % 86400 / 3600)) + 'h ' + p(Math.floor(s % 3600 / 60)) + 'm ' + p(s % 60) + 's';
+}
+function render(){
+  const kind = feedKind(), f = data[kind], lessons = prefs.tab === 'lessons';
+  $('tabs').innerHTML = [['upcoming','Upcoming'],['past','Past flights'],['lessons','Lessons learned']].map(([k, t]) => '<button class="chip" type="button" data-tab="' + k + '" aria-pressed="' + (prefs.tab === k) + '">' + t + '</button>').join('');
+  renderHero();
+  $('controls').hidden = lessons;
+  const shownFeed = lessons ? data.past : f;
+  $('note').hidden = !shownFeed.error; $('note').textContent = shownFeed.error;
+  $('updated').textContent = shownFeed.loading ? 'Loading… ' + shownFeed.items.length + ' so far' : shownFeed.t ? shownFeed.items.length + ' loaded, updated ' + fmt(shownFeed.t, {hour:'numeric', minute:'2-digit'}) : '';
+  $('more').hidden = lessons || !f.next || f.loading;
+  $('more').textContent = kind === 'past' ? 'Load older flights' : 'Load more launches';
+  /* do not rebuild the list while someone is typing a note */
+  if(document.activeElement && document.activeElement.dataset.note) return;
+  if(lessons){ $('list').innerHTML = lessonsView(); return; }
+  const counts = {};
+  baseList().forEach(l => counts[l.company] = (counts[l.company] || 0) + 1);
+  if(prefs.group !== 'All' && !counts[prefs.group]) counts[prefs.group] = 0;
+  $('chips').innerHTML = [['All', baseList().length]].concat(Object.entries(counts).sort((a, b) => b[1] - a[1])).map(([g, n]) => '<button class="chip" type="button" data-g="' + esc(g) + '" aria-pressed="' + (prefs.group === g) + '">' + esc(g) + '<span>' + n + '</span></button>').join('');
+  const list = visible(), open = new Set([...document.querySelectorAll('details[open]')].map(d => d.dataset.id));
+  $('list').innerHTML = list.length ? (kind === 'past' ? scorecard(list) : '') + groups(list) : '<p>' + (f.loading ? 'Loading…' : 'No launches to show.') + '</p>';
+  document.querySelectorAll('details').forEach(d => d.open = open.has(d.dataset.id));
+}
+function download(name, text, type){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function ics(l){
+  const d = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const x = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
+  download('launch.ics', ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launch Tracker//EN','BEGIN:VEVENT','UID:' + l.id + '@launch-tracker','DTSTAMP:' + d(Date.now()),'DTSTART:' + d(l.net),'DTEND:' + d(l.net + 3600000),'SUMMARY:' + x(l.name),'LOCATION:' + x(l.place),'END:VEVENT','END:VCALENDAR'].join('\r\n'), 'text/calendar');
+}
+const save = () => store.set('prefs2', prefs);
+function show(){ save(); render(); ensure(feedKind()); if(prefs.tab === 'lessons') ensure('past'); }
+$('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if(b){ prefs.tab = b.dataset.tab; prefs.group = 'All'; show(); } };
+$('chips').onclick = e => { const b = e.target.closest('[data-g]'); if(b){ prefs.group = b.dataset.g; save(); render(); } };
+$('q').oninput = e => { prefs.q = e.target.value; save(); render(); };
+$('sort').onchange = e => { prefs.sort = e.target.value; save(); render(); };
+['noStarlink','usOnly'].forEach(k => { $(k).checked = prefs[k]; $(k).onchange = e => { prefs[k] = e.target.checked; save(); render(); }; });
+$('q').value = prefs.q; $('sort').value = prefs.sort;
+$('refresh').onclick = () => { const k = prefs.tab === 'upcoming' ? 'upcoming' : 'past'; if(Date.now() - data[k].t > 5 * 60000) load(k, 'fresh'); };
+$('more').onclick = () => load(feedKind(), 'more');
+$('list').addEventListener('input', e => {
+  const t = e.target; if(!t.dataset.note) return;
+  if(t.value.trim()) notes[t.dataset.note] = {name:t.dataset.name, text:t.value}; else delete notes[t.dataset.note];
+  if(!store.set('notes', notes)){ $('note').hidden = false; $('note').textContent = 'This browser is not saving notes. Copy your text elsewhere.'; }
+});
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('[data-ics]');
+  if(b){ const l = data.upcoming.items.find(x => x.id === b.dataset.ics); if(l) ics(l); }
+  if(e.target.id === 'export') download('launch-notes.txt', Object.values(notes).map(n => n.name + '\n' + n.text).join('\n\n'), 'text/plain');
+});
+render(); ensure('upcoming'); show();
+setInterval(tick, 1000);
+setInterval(() => { if(!document.hidden) ensure(feedKind()); }, 60000);
+</script>
+</body>
+</html>
