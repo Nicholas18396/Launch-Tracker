@@ -50,9 +50,11 @@ th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right}th:f
     <div class="chips" id="chips" role="group" aria-label="Filter by company"></div>
     <div class="row2">
       <input type="search" id="q" placeholder="Search rockets, missions, sites" aria-label="Search">
+      <select id="country" aria-label="Country of launch site"></select>
+      <select id="year" aria-label="Year of past flights"></select>
       <select id="sort" aria-label="Sort"><option value="date">Sort by date</option><option value="company">Group by company</option></select>
       <label><input type="checkbox" id="noStarlink"> Hide Starlink</label>
-      <label><input type="checkbox" id="usOnly"> US only</label>
+      <label><input type="checkbox" id="nasa"> NASA involved</label>
     </div>
   </div>
   <div class="status"><span id="updated"></span><button class="btn" id="refresh" type="button">Refresh</button></div>
@@ -65,8 +67,9 @@ th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right}th:f
 const BASE = 'https://ll.thespacedevs.com/2.3.0/launches/';
 const FEEDS = {
   upcoming: {url: BASE + 'upcoming/?limit=100&ordering=net&hide_recent_previous=True&format=json', ttl: 30 * 60000},
-  past: {url: BASE + 'previous/?limit=100&ordering=-net&format=json', ttl: 60 * 60000}
+  past: {url: '', ttl: 6 * 3600000}
 };
+const pastUrl = y => BASE + 'previous/?limit=100&ordering=-net&mode=detailed&format=json&net__gte=' + y + '-01-01T00:00:00Z&net__lt=' + (y + 1) + '-01-01T00:00:00Z';
 const AUTO_PAGES = 5; // upcoming pages fetched automatically; the free API allows about 15 calls an hour
 
 /* Edit or add your own entries here */
@@ -85,14 +88,32 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
-const prefs = Object.assign({tab:'upcoming', group:'All', q:'', sort:'date', noStarlink:false, usOnly:false}, store.get('prefs2', {}));
+const prefs = Object.assign({tab:'upcoming', group:'All', q:'', sort:'date', noStarlink:false, country:'All', nasa:false, year:new Date().getUTCFullYear()}, store.get('prefs2', {}));
 const notes = store.get('notes', {});
 const data = {};
-for(const k in FEEDS) data[k] = Object.assign({items:[], next:null, t:0, loading:false, error:''}, store.get('feed-' + k, {}));
+const feedKey = k => k === 'past' ? 'v3-past-' + prefs.year : 'v3-upcoming';
+const emptyFeed = k => Object.assign({items:[], next:null, t:0, loading:false, error:''}, store.get(feedKey(k), {}));
+const years = {};
+FEEDS.past.url = pastUrl(prefs.year);
+for(const k in FEEDS) data[k] = emptyFeed(k);
+years[prefs.year] = data.past;
 
 function norm(l){
   const pad = l.pad || {}, loc = pad.location || {}, m = l.mission || {};
-  const cc = String(loc.country_code || (loc.country && (loc.country.alpha_3_code || loc.country.alpha_2_code)) || '').toUpperCase();
+  const country = (pad.country || loc.country || {}).name || 'Unknown';
+  const r = l.rocket || {};
+  const boosters = (r.launcher_stage || []).map(b => {
+    const d = b.landing, who = (b.launcher && b.launcher.serial_number) || 'Booster';
+    const land = !d ? '' : !d.attempt ? 'no landing attempted' : d.success === true ? 'landed' : d.success === false ? 'landing failed' : 'landing result not recorded';
+    return [who, b.launcher_flight_number ? 'flight ' + b.launcher_flight_number : '', land, d && d.attempt && d.landing_location ? d.landing_location.name : d && d.attempt && d.location ? d.location.name : ''].filter(Boolean).join(', ');
+  }).join('; ');
+  const craft = [].concat(r.spacecraft_stage || []);
+  const crew = craft.flatMap(c => c.launch_crew || []).map(c => c.astronaut && c.astronaut.name).filter(Boolean).join(', ');
+  const ship = craft.map(c => c.spacecraft && c.spacecraft.name).filter(Boolean).join(', ');
+  const agencies = (m.agencies || []).map(a => a.name).filter(Boolean);
+  const programs = (l.program || []).map(x => x.name).filter(Boolean);
+  const nasa = /national aeronautics|\bnasa\b|commercial (crew|resupply|lunar)|artemis/i.test([(l.launch_service_provider || {}).name, ...agencies, ...(m.agencies || []).map(a => a.abbrev), ...programs].join(' | '));
+  const updates = (l.updates || []).slice().sort((a, b) => Date.parse(b.created_on) - Date.parse(a.created_on)).slice(0, 4).map(u => u.comment).filter(Boolean);
   let company = (l.launch_service_provider || {}).name || 'Unknown';
   if(/national aeronautics/i.test(company)) company = 'NASA';
   if(/united launch alliance/i.test(company)) company = 'ULA';
@@ -101,7 +122,7 @@ function norm(l){
   const prec = String((l.net_precision && l.net_precision.name) || 'minute').toLowerCase();
   const cfg = (l.rocket && l.rocket.configuration) || {};
   return {id:l.id, name:l.name || 'Launch', company, rocket: cfg.full_name || cfg.name || '',
-    us: cc === 'US' || cc === 'USA' || /spacex|nasa|blue origin|^ula$|rocket lab|firefly|northrop/i.test(company),
+    country, boosters, crew, ship, nasa, updates, agencies: agencies.join(', '), programs: programs.join(', '), type: m.type || '', wiki: [m.wiki_url, urls(m.info_urls)[0]].filter(httpOk)[0] || '',
     net: Date.parse(l.net), prec, status: (l.status && (l.status.abbrev || l.status.name)) || 'TBD', sid,
     tone: {1:'go',3:'go',8:'tbc',2:'tbd',5:'hold',6:'fly',4:'bad',7:'bad',9:'go'}[sid] || 'tbd',
     place: [pad.name, loc.name].filter(Boolean).join(', '), orbit: (m.orbit && m.orbit.name) || '', desc: m.description || '',
@@ -118,11 +139,11 @@ async function getPage(url){
 async function load(kind, mode){
   const f = data[kind];
   if(f.loading) return;
-  f.loading = true; f.error = ''; render();
+  f.loading = true; f.error = ''; const key = feedKey(kind), start = FEEDS[kind].url; render();
   try{
-    let url = mode === 'more' ? f.next : FEEDS[kind].url;
+    let url = mode === 'more' ? f.next : start;
     let items = mode === 'more' ? f.items.slice() : [];
-    const pages = kind === 'upcoming' ? AUTO_PAGES : 1;
+    const pages = AUTO_PAGES;
     for(let i = 0; url && i < pages; i++){
       const j = await getPage(url);
       const seen = new Set(items.map(x => x.id));
@@ -136,7 +157,7 @@ async function load(kind, mode){
     }
   }catch(e){ f.error = e.message || 'Could not load.'; }
   f.loading = false; f.failedAt = f.error ? Date.now() : 0;
-  store.set('feed-' + kind, {items:f.items, next:f.next, t:f.t});
+  store.set(key, {items:f.items, next:f.next, t:f.t});
   render();
 }
 function ensure(kind){
@@ -145,7 +166,7 @@ function ensure(kind){
 }
 
 const feedKind = () => prefs.tab === 'past' ? 'past' : 'upcoming';
-const baseList = () => data[feedKind()].items.filter(l => (!prefs.usOnly || l.us) && !(prefs.noStarlink && /starlink/i.test(l.name)));
+const baseList = () => data[feedKind()].items.filter(l => (prefs.country === 'All' || l.country === prefs.country) && (!prefs.nasa || l.nasa) && !(prefs.noStarlink && /starlink/i.test(l.name)));
 function visible(){
   const q = prefs.q.trim().toLowerCase();
   return baseList().filter(l => (prefs.group === 'All' || l.company === prefs.group) &&
@@ -162,8 +183,8 @@ function row(l){
   const line = (k, v) => v ? '<p><b>' + k + ':</b> ' + esc(v) + '</p>' : '';
   return '<details data-id="' + esc(l.id) + '"><summary><div class="time">' + esc(when(l)) + '</div><div class="main"><div class="name">' + esc(l.name) +
     '</div><div class="meta">' + esc([l.company, l.rocket].filter(Boolean).join(', ')) + (notes[l.id] ? ' · has your notes' : '') + '</div></div><span class="pill ' + l.tone + '">' + esc(l.status) + '</span></summary><div class="detail">' +
-    (l.desc ? '<p>' + esc(l.desc) + '</p>' : '') + line('Site', l.place) + line('Orbit', l.orbit) + line('What went wrong', l.reason) +
-    '<p>' + link(l.vid, 'Webcast') + link(l.info, 'Mission info') +
+    (l.desc ? '<p>' + esc(l.desc) + '</p>' : '') + line('Site', l.place) + line('Country', l.country) + line('Orbit', l.orbit) + line('Mission type', l.type) + line('Liftoff', timed(l) ? fmt(l.net, {dateStyle:'full', timeStyle:'long'}) : '') + line('Customers and agencies', l.agencies) + line('Programs', l.programs) + line('Spacecraft', l.ship) + line('Crew', l.crew) + line('Booster', l.boosters) + line('Updates', l.updates.join(' | ')) + line('What went wrong', l.reason) +
+    '<p>' + link(l.vid, 'Webcast') + link(l.info, 'Mission info') + link(l.wiki, 'Background') +
     (prefs.tab === 'upcoming' && timed(l) ? '<button class="btn" type="button" data-ics="' + esc(l.id) + '">Add to calendar</button>' : '') + '</p>' +
     '<label>Your notes and lessons<textarea data-note="' + esc(l.id) + '" data-name="' + esc(l.name) + '">' + esc((notes[l.id] || {}).text) + '</textarea></label></div></details>';
 }
@@ -174,20 +195,25 @@ function groups(list){
   if(prefs.sort === 'company') e.sort((a, b) => a[0].localeCompare(b[0]));
   return e.map(([k, v]) => '<h2>' + esc(k) + ' (' + v.length + ')</h2><div class="sched">' + v.map(row).join('') + '</div>').join('');
 }
-function scorecard(list){
+function tally(list, key, label){
   const m = {};
-  list.forEach(l => { const s = m[l.company] || (m[l.company] = [0,0,0]); s[0]++; if(l.sid === 3) s[1]++; if(l.sid === 4 || l.sid === 7) s[2]++; });
-  const rows = Object.entries(m).sort((a, b) => b[1][0] - a[1][0]);
-  if(!rows.length) return '';
-  return '<h2>Record for the flights shown</h2><table><tr><th>Company</th><th>Flights</th><th>Success</th><th>Failed or partial</th></tr>' +
-    rows.map(([c, s]) => '<tr><td>' + esc(c) + '</td><td>' + s[0] + '</td><td>' + s[1] + '</td><td>' + s[2] + '</td></tr>').join('') + '</table>';
+  list.forEach(l => { const s = m[l[key]] || (m[l[key]] = [0,0,0,0]); s[0]++; if(l.sid === 3) s[1]++; else if(l.sid === 4) s[2]++; else if(l.sid === 7) s[3]++; });
+  const rate = s => s[1] + s[2] + s[3] ? Math.round(100 * s[1] / (s[1] + s[2] + s[3])) + '%' : 'n/a';
+  const total = Object.values(m).reduce((t, s) => t.map((v, i) => v + s[i]), [0,0,0,0]);
+  const tr = ([c, s]) => '<tr><td>' + esc(c) + '</td>' + s.map(v => '<td>' + v + '</td>').join('') + '<td>' + rate(s) + '</td></tr>';
+  return '<h2>By ' + label.toLowerCase() + '</h2><div style="overflow-x:auto"><table><tr><th>' + label + '</th><th>Flights</th><th>Success</th><th>Failed</th><th>Partial</th><th>Success rate</th></tr>' +
+    Object.entries(m).sort((a, b) => b[1][0] - a[1][0]).map(tr).join('') + tr(['Total', total]) + '</table></div>';
+}
+function scorecard(list){
+  const f = data.past, partial = f.next || f.loading || f.error;
+  return '<p class="meta">' + prefs.year + (partial ? ': incomplete, not every flight has loaded.' : ': all flights the data service lists for this year so far.') + ' Counts follow your filters. Country means where it launched from.</p>' + tally(list, 'country', 'Country') + tally(list, 'company', 'Company');
 }
 function lessonsView(){
   const card = (h, body) => '<div class="card"><h3>' + esc(h) + '</h3>' + body + '</div>';
   const mine = Object.values(notes);
   const fails = data.past.items.filter(l => l.sid === 4 || l.sid === 7);
   return '<h2>Your notes</h2>' + (mine.length ? mine.map(n => card(n.name, '<p style="white-space:pre-wrap">' + esc(n.text) + '</p>')).join('') + '<button class="btn" id="export" type="button">Download notes</button>' : '<p>Open any launch and type in its notes box. Notes are saved in this browser only.</p>') +
-    '<h2>Recent failures</h2>' + (fails.length ? fails.map(l => card(l.name, '<p class="meta">' + esc(l.company + ', ' + fmt(l.net, {dateStyle:'medium'}) + ', ' + l.status) + '</p><p>' + esc(l.reason || 'No cause recorded in the data yet.') + '</p>')).join('') : '<p>None in the past flights loaded so far.</p>') +
+    '<h2>Failures in ' + prefs.year + '</h2>' + (fails.length ? fails.map(l => card(l.name, '<p class="meta">' + esc(l.company + ', ' + fmt(l.net, {dateStyle:'medium'}) + ', ' + l.status) + '</p><p>' + esc(l.reason || 'No cause recorded in the data yet.') + '</p>')).join('') : '<p>None in the flights loaded for this year.</p>') +
     '<h2>Historic lessons</h2>' + LESSONS.map(x => card(x.title, '<p>' + esc(x.what) + '</p><p><b>Lesson:</b> ' + esc(x.lesson) + '</p>')).join('');
 }
 function renderHero(){
@@ -209,10 +235,14 @@ function render(){
   $('note').hidden = !shownFeed.error; $('note').textContent = shownFeed.error;
   $('updated').textContent = shownFeed.loading ? 'Loading… ' + shownFeed.items.length + ' so far' : shownFeed.t ? shownFeed.items.length + ' loaded, updated ' + fmt(shownFeed.t, {hour:'numeric', minute:'2-digit'}) : '';
   $('more').hidden = lessons || !f.next || f.loading;
-  $('more').textContent = kind === 'past' ? 'Load older flights' : 'Load more launches';
+  $('more').textContent = kind === 'past' ? 'Load the rest of the year' : 'Load more launches';
   /* do not rebuild the list while someone is typing a note */
   if(document.activeElement && document.activeElement.dataset.note) return;
   if(lessons){ $('list').innerHTML = lessonsView(); return; }
+  const names = [...new Set(f.items.map(l => l.country).concat(prefs.country === 'All' ? [] : [prefs.country]))].sort();
+  $('country').innerHTML = '<option value="All">All countries</option>' + names.map(n => '<option>' + esc(n) + '</option>').join('');
+  $('country').value = prefs.country;
+  $('year').hidden = kind !== 'past';
   const counts = {};
   baseList().forEach(l => counts[l.company] = (counts[l.company] || 0) + 1);
   if(prefs.group !== 'All' && !counts[prefs.group]) counts[prefs.group] = 0;
@@ -236,7 +266,15 @@ $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if(b){ pref
 $('chips').onclick = e => { const b = e.target.closest('[data-g]'); if(b){ prefs.group = b.dataset.g; save(); render(); } };
 $('q').oninput = e => { prefs.q = e.target.value; save(); render(); };
 $('sort').onchange = e => { prefs.sort = e.target.value; save(); render(); };
-['noStarlink','usOnly'].forEach(k => { $(k).checked = prefs[k]; $(k).onchange = e => { prefs[k] = e.target.checked; save(); render(); }; });
+['noStarlink','nasa'].forEach(k => { $(k).checked = prefs[k]; $(k).onchange = e => { prefs[k] = e.target.checked; save(); render(); }; });
+$('country').onchange = e => { prefs.country = e.target.value; prefs.group = 'All'; save(); render(); };
+for(let y = new Date().getUTCFullYear(); y >= 1957; y--) $('year').add(new Option(y, y));
+$('year').value = prefs.year;
+$('year').onchange = e => {
+  prefs.year = Number(e.target.value); prefs.group = 'All'; FEEDS.past.url = pastUrl(prefs.year);
+  data.past = years[prefs.year] || (years[prefs.year] = emptyFeed('past'));
+  show();
+};
 $('q').value = prefs.q; $('sort').value = prefs.sort;
 $('refresh').onclick = () => { const k = prefs.tab === 'upcoming' ? 'upcoming' : 'past'; if(Date.now() - data[k].t > 5 * 60000) load(k, 'fresh'); };
 $('more').onclick = () => load(feedKind(), 'more');
